@@ -208,7 +208,12 @@ function ReviewPanel({
   const [expandedId, setExpandedId] = useState(null);
 
   const result = review?.reviewResult ?? null;
-  const findings = Array.isArray(result?.findings) ? result.findings : [];
+  // Most severe first, then top to bottom in the file.
+  const findings = (Array.isArray(result?.findings) ? [...result.findings] : []).sort(
+    (a, b) =>
+      SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) ||
+      (a.startLine ?? 0) - (b.startLine ?? 0)
+  );
   const previousResult = previousReview?.reviewResult ?? null;
   const previousFindings = Array.isArray(previousResult?.findings) ? previousResult.findings : [];
 
@@ -244,6 +249,8 @@ function ReviewPanel({
         alignSelf: "flex-start",
         maxHeight: `calc(100vh - ${NAV_HEIGHT + 40}px)`,
         overflowY: "auto",
+        scrollbarWidth: "thin",
+        scrollbarColor: "rgba(255,255,255,0.25) transparent",
         border: "1px solid rgba(255,255,255,0.1)",
         backgroundColor: "#0b0b0d",
       }}

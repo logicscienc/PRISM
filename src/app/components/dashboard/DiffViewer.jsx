@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 const SEVERITY = {
   CRITICAL: { label: "Critical", color: "#f87171", bg: "rgba(248,113,113,0.12)", rank: 4 },
@@ -58,7 +58,7 @@ function parsePatch(patch) {
   return rows;
 }
 
-function FindingCard({ finding, indented = true }) {
+function FindingCard({ finding, indented = true, width = 0 }) {
   const [copied, setCopied] = useState(false);
   const severity = SEVERITY[finding.severity] ?? SEVERITY.LOW;
 
@@ -85,6 +85,9 @@ function FindingCard({ finding, indented = true }) {
       style={{
         scrollMarginTop: "140px",
         margin: indented ? "8px 16px 8px 88px" : "8px 16px",
+        // Pinned to the visible area, so the card stays readable while long code lines scroll sideways.
+        ...(indented && width ? { position: "sticky", left: "88px", width: `${width}px` } : {}),
+        boxSizing: "border-box",
         padding: "16px",
         border: `1px solid ${severity.color}66`,
         backgroundColor: "#0f0f12",
@@ -164,6 +167,25 @@ function FindingCard({ finding, indented = true }) {
 export default function DiffViewer({ patch, findings = [], hideFileLevel = false }) {
   const rows = useMemo(() => parsePatch(patch), [patch]);
 
+  // Width of the visible code area, used to size the finding cards.
+  const scrollRef = useRef(null);
+  const [viewWidth, setViewWidth] = useState(0);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+
+    const update = () => setViewWidth(el.clientWidth);
+    update();
+
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+
+    return () => observer.disconnect();
+  }, []);
+
+  const cardWidth = viewWidth ? Math.max(300, viewWidth - 104) : 0;
+
   // Group findings by the line they should appear under, and mark highlighted lines.
   const { byLine, highlight, fileLevel } = useMemo(() => {
     const visibleLines = new Set(rows.filter((r) => r.line != null).map((r) => r.line));
@@ -203,7 +225,15 @@ export default function DiffViewer({ patch, findings = [], hideFileLevel = false
         </div>
       )}
 
-      <div style={{ overflowX: "auto", padding: "8px 0" }}>
+      <div
+        ref={scrollRef}
+        style={{
+          overflowX: "auto",
+          padding: "8px 0",
+          scrollbarWidth: "thin",
+          scrollbarColor: "rgba(255,255,255,0.25) transparent",
+        }}
+      >
         <div style={{ minWidth: "max-content" }}>
           {rows.map((row, index) => {
             const mark = row.line != null ? highlight.get(row.line) : null;
@@ -251,7 +281,7 @@ export default function DiffViewer({ patch, findings = [], hideFileLevel = false
                 </div>
 
                 {inlineFindings?.map((finding, i) => (
-                  <FindingCard key={finding.id ?? i} finding={finding} />
+                  <FindingCard key={finding.id ?? i} finding={finding} width={cardWidth} />
                 ))}
               </div>
             );
