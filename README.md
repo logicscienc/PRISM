@@ -142,8 +142,8 @@ Open [http://localhost:3000](http://localhost:3000).
 - [x] Repository dashboard and pull request list
 - [x] Diff viewer and AI review with structured (Zod) output
 - [x] Review history in PostgreSQL
-- [ ] **Line-accurate findings:** point to the exact lines and show the corrected code inline, under the code
-- [ ] Merge duplicate findings that share one root cause
+- [x] **Line-accurate findings:** point to the exact lines and show the corrected code inline, under the code
+- [x] Merge duplicate findings that share one root cause
 - [ ] Support multi-file and large pull requests (chunking, token limits)
 - [ ] **RAG for codebase context:** index the repository with embeddings (pgvector), retrieve related code at review time, and review changes with real project context
 - [ ] Post review comments back to the pull request on GitHub
