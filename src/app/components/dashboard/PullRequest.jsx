@@ -196,6 +196,76 @@ function FindingListItem({ finding, expanded, onSelect }) {
   );
 }
 
+function ContextUsed({ context }) {
+  const [open, setOpen] = useState(false);
+
+  // Reviews made before this feature have no saved context, so show nothing for them.
+  if (!Array.isArray(context)) return null;
+
+  if (context.length === 0) {
+    return (
+      <div style={{ padding: "0 24px 24px" }}>
+        <p style={{ margin: 0, fontSize: "12px", lineHeight: 1.6, color: "rgba(255,255,255,0.4)" }}>
+          This review used only the changed lines. Index the repository to give PRISM the rest of your code as context.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ padding: "0 24px 24px" }}>
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          width: "100%",
+          padding: 0,
+          border: 0,
+          background: "transparent",
+          color: "inherit",
+          font: "inherit",
+          cursor: "pointer",
+        }}
+      >
+        <span style={{ ...monoLabel, color: "rgba(255,255,255,0.4)" }}>Context used ({context.length})</span>
+        <span style={{ fontSize: "12px", color: "#96ACE0" }}>{open ? "Hide" : "Show"}</span>
+      </button>
+
+      {open && (
+        <div style={{ marginTop: "12px" }}>
+          <p style={{ margin: "0 0 12px", fontSize: "12px", lineHeight: 1.6, color: "rgba(255,255,255,0.45)" }}>
+            Related code PRISM read from the rest of the repository before writing this review.
+          </p>
+
+          {context.map((item, index) => (
+            <div
+              key={`${item.filePath}:${item.startLine}:${index}`}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: "12px",
+                padding: "8px 0",
+                borderTop: "1px solid rgba(255,255,255,0.08)",
+                fontFamily: "monospace",
+                fontSize: "11px",
+              }}
+            >
+              <span style={{ minWidth: 0, overflowWrap: "anywhere", color: "rgba(255,255,255,0.7)" }}>
+                {item.filePath}:{item.startLine}-{item.endLine}
+              </span>
+              <span style={{ flexShrink: 0, color: "#96ACE0" }}>{Math.round(item.similarity * 100)}%</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ReviewPanel({
   review,
   previousReview,
@@ -310,6 +380,8 @@ function ReviewPanel({
               </p>
             </div>
           )}
+
+          <ContextUsed context={result.context} />
 
           {/* Findings */}
           {findings.length > 0 && (

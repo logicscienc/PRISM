@@ -5,6 +5,8 @@ import { buildReviewPrompt } from "../lib/review/promptBuilder.js";
 import { generateReview } from "../lib/ai/reviewClient.js";
 import { getGithubAccessToken } from "../lib/github-auth.js";
 import { validateFindings } from "../lib/review/validateFindings.js";
+import { retrieveRelatedCode } from "../lib/rag/retrieve.js";
+import { calculateScore } from "../lib/review/score.js";
 
 const GITHUB_HEADERS = (accessToken) => ({
     Authorization: `Bearer ${accessToken}`,
@@ -137,8 +139,22 @@ export async function processReview(reviewId) {
             throw new Error("No reviewable files in this pull request.");
         }
 
-        // 4. Build the prompt and call the AI.
-        const prompt = buildReviewPrompt(reviewContext, transformedFiles);
+        // Find related code in the indexed repository. If it fails or the repo isn't indexed,
+// the review still runs, just without the extra context.
+let relatedCode = [];
+
+ try {
+     relatedCode = await retrieveRelatedCode({
+         userId: user.id,
+         owner: review.owner,
+         repo: review.repo,
+         files: transformedFiles,
+     });
+ } catch (error) {
+     console.error("RAG retrieval failed, continuing without context:", error);
+ }
+
+const prompt = buildReviewPrompt(reviewContext, transformedFiles, relatedCode);
         console.log("PROMPT BUILT:", prompt.length);
 
         const aiResponse = await generateReview(prompt, review.aiModel);
@@ -148,6 +164,8 @@ export async function processReview(reviewId) {
             aiResponse.findings,
             transformedFiles
         );
+
+        aiResponse.score = calculateScore(aiResponse.findings);
 
         console.log("AI REVIEW GENERATED:", {
             score: aiResponse.score,
@@ -168,6 +186,12 @@ export async function processReview(reviewId) {
                 edgeCases: aiResponse.edgeCases,
                 bestPractices: aiResponse.bestPractices,
                 rawResponse: JSON.stringify(aiResponse),
+                 context: relatedCode.map((c) => ({
+                    filePath: c.filePath,
+                    startLine: c.startLine,
+                    endLine: c.endLine,
+                    similarity: Number(c.similarity.toFixed(2)),
+                })),
             },
         });
 

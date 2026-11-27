@@ -70,6 +70,7 @@ model ReviewResult {
   updatedAt     DateTime        @updatedAt
   findings      ReviewFinding[]
   review        Review          @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+   context       Json?
 }
 
 model ReviewFinding {
@@ -87,6 +88,22 @@ model ReviewFinding {
   reviewResult   ReviewResult @relation(fields: [reviewResultId], references: [id], onDelete: Cascade)
 
   @@index([reviewResultId])
+}
+
+model CodeChunk {
+  id        String   @id @default(cuid())
+  userId    String
+  owner     String
+  repo      String
+  commitSha String
+  filePath  String
+  startLine Int
+  endLine   Int
+  content   String
+  embedding Unsupported("vector(1536)")?
+  createdAt DateTime @default(now())
+
+  @@index([userId, owner, repo])
 }
 
 enum ReviewStatus {

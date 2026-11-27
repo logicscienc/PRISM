@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import gsap from "gsap";
 import PRCard from "./PRCard";
+import IndexPanel from "./IndexPanel";
 
 const PAGE_PAD = "clamp(24px, 8vw, 120px)";
 
@@ -271,6 +272,8 @@ export default function Repository({ owner, repo }) {
 
       {/* Pull requests */}
       <section style={{ width: "100%", padding: `48px ${PAGE_PAD} 112px` }}>
+        <IndexPanel owner={owner} repo={repo} />
+
         {hasData && (
           <div
             style={{
