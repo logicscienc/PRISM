@@ -19,6 +19,7 @@ model User {
   githubAccessToken String?
   reviews           Review[]
   session           Session[]
+  feedback FindingFeedback[]
 }
 
 model Session {
@@ -49,6 +50,9 @@ model Review {
   updatedAt        DateTime      @updatedAt
   user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   reviewResult     ReviewResult?
+  headSha         String?
+  postedAt        DateTime?
+  githubReviewUrl String?
 
   @@index([userId])
   @@index([status])
@@ -86,6 +90,7 @@ model ReviewFinding {
   suggestedCode  String?      @map("suggestion")
   createdAt      DateTime     @default(now())
   reviewResult   ReviewResult @relation(fields: [reviewResultId], references: [id], onDelete: Cascade)
+  feedback FindingFeedback[]
 
   @@index([reviewResultId])
 }
@@ -104,6 +109,20 @@ model CodeChunk {
   createdAt DateTime @default(now())
 
   @@index([userId, owner, repo])
+}
+
+model FindingFeedback {
+  id        String        @id @default(cuid())
+  findingId String
+  userId    String
+  value     Int           // 1 = helpful, -1 = not helpful
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  finding   ReviewFinding @relation(fields: [findingId], references: [id], onDelete: Cascade)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([findingId, userId])
+  @@index([userId])
 }
 
 enum ReviewStatus {

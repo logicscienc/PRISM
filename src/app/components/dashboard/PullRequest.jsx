@@ -274,6 +274,9 @@ function ReviewPanel({
   showPrevious,
   onTogglePrevious,
   onRun,
+  posting,
+  postError,
+  onPost,
 }) {
   const [expandedId, setExpandedId] = useState(null);
 
@@ -448,6 +451,73 @@ function ReviewPanel({
             {reviewError}
           </p>
         )}
+
+        {/* Post the review to the pull request on GitHub */}
+        {result && (
+          <div style={{ marginTop: "16px", paddingTop: "16px", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+            {review?.postedAt ? (
+              <p style={{ margin: 0, fontSize: "13px", color: "#34d399" }}>
+                Posted to GitHub
+                {review.githubReviewUrl && (
+                  <>
+                    {" · "}
+                    <a
+                      href={review.githubReviewUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ color: "#D5E0FF", textDecoration: "underline" }}
+                    >
+                      View on GitHub ↗
+                    </a>
+                  </>
+                )}
+              </p>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={posting || reviewing}
+                  onClick={onPost}
+                  style={{
+                    width: "100%",
+                    padding: "14px 20px",
+                    border: "1px solid #f2f2f2",
+                    backgroundColor: "#f2f2f2",
+                    color: "#0b0b0b",
+                    fontFamily: "monospace",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.16em",
+                    cursor: posting || reviewing ? "not-allowed" : "pointer",
+                    opacity: posting || reviewing ? 0.45 : 1,
+                  }}
+                >
+                  {posting ? "Posting..." : "Post to GitHub ↗"}
+                </button>
+
+                <p style={{ margin: "10px 0 0", fontSize: "12px", lineHeight: 1.6, color: "rgba(255,255,255,0.4)" }}>
+                  Adds this review to the pull request on GitHub, with comments on the exact lines and one-click suggestions.
+                </p>
+              </>
+            )}
+
+            {postError && (
+              <p
+                style={{
+                  margin: "12px 0 0",
+                  paddingLeft: "12px",
+                  borderLeft: "1px solid rgba(248,113,113,0.5)",
+                  fontSize: "12px",
+                  lineHeight: 1.6,
+                  color: "#f87171",
+                }}
+              >
+                {postError}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Previous review */}
@@ -522,6 +592,8 @@ export default function PullRequest({ owner, repo, pullNumber }) {
   const [showPrevious, setShowPrevious] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [reviewError, setReviewError] = useState("");
+  const [posting, setPosting] = useState(false);
+  const [postError, setPostError] = useState("");
   const [showLoader, setShowLoader] = useState(false); // is the loader on screen?
   const [polling, setPolling] = useState(false); // should we ask the backend for status?
 
@@ -531,6 +603,7 @@ export default function PullRequest({ owner, repo, pullNumber }) {
       setPreviousReview(review);
       setReview(finished);
       setShowPrevious(false);
+      setPostError("");
       setReviewing(false);
       setPolling(false);
 
@@ -604,6 +677,40 @@ export default function PullRequest({ owner, repo, pullNumber }) {
 
     return () => ctx.revert();
   }, [loading, pullRequest]);
+
+  async function postToGithub() {
+    setPostError("");
+    setPosting(true);
+
+    try {
+      const response = await fetch(`/api/repositories/${owner}/${repo}/pulls/${pullNumber}/review/post`, {
+        method: "POST",
+      });
+
+      const result = await response.json().catch(() => null);
+
+      // The same review can only be posted once. If GitHub already has it, just show the link.
+      if (response.status === 409 && result?.url) {
+        setReview((current) =>
+          current ? { ...current, postedAt: new Date().toISOString(), githubReviewUrl: result.url } : current
+        );
+        return;
+      }
+
+      if (!response.ok || !result?.success) {
+        throw new Error(result?.error || "Could not post the review.");
+      }
+
+      setReview((current) =>
+        current ? { ...current, postedAt: new Date().toISOString(), githubReviewUrl: result.data.url } : current
+      );
+    } catch (err) {
+      console.error("POST TO GITHUB ERROR:", err);
+      setPostError(err instanceof Error ? err.message : "Could not post the review.");
+    } finally {
+      setPosting(false);
+    }
+  }
 
   async function startReview() {
     try {
@@ -959,6 +1066,9 @@ export default function PullRequest({ owner, repo, pullNumber }) {
             showPrevious={showPrevious}
             onTogglePrevious={() => setShowPrevious((value) => !value)}
             onRun={startReview}
+            posting={posting}
+            postError={postError}
+            onPost={postToGithub}
           />
         </div>
       </div>

@@ -58,9 +58,75 @@ function parsePatch(patch) {
   return rows;
 }
 
+function RateButton({ label, active, color, onClick, up = false }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: "30px",
+        height: "30px",
+        padding: 0,
+        borderRadius: "6px",
+        border: `1px solid ${active ? color : "rgba(255,255,255,0.2)"}`,
+        backgroundColor: active ? `${color}22` : "transparent",
+        color: active ? color : "#9ca3af",
+        cursor: "pointer",
+      }}
+    >
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        {up ? (
+          <path d="M7 11v8a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1h3a4 4 0 0 0 4 -4v-1a2 2 0 0 1 4 0v5h3a2 2 0 0 1 2 2l-1 5a2 3 0 0 1 -2 2h-7a3 3 0 0 1 -3 -3" />
+        ) : (
+          <path d="M7 13v-8a1 1 0 0 0 -1 -1h-2a1 1 0 0 0 -1 1v7a1 1 0 0 0 1 1h3a4 4 0 0 1 4 4v1a2 2 0 0 0 4 0v-5h3a2 2 0 0 0 2 -2l-1 -5a2 3 0 0 0 -2 -2h-7a3 3 0 0 0 -3 3" />
+        )}
+      </svg>
+    </button>
+  );
+}
+
 function FindingCard({ finding, indented = true, width = 0 }) {
   const [copied, setCopied] = useState(false);
   const severity = SEVERITY[finding.severity] ?? SEVERITY.LOW;
+
+  // 1 = helpful, -1 = not helpful, 0 = no vote. The server sends the current user's vote with the finding.
+  const [rating, setRating] = useState(finding.feedback?.[0]?.value ?? 0);
+
+  async function rate(value) {
+    const previous = rating;
+    const next = previous === value ? 0 : value; // clicking the same button again removes the vote
+
+    setRating(next); // show it immediately, and undo it if saving fails
+
+    try {
+      const response = await fetch(`/api/findings/${finding.id}/feedback`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ value: next }),
+      });
+
+      if (!response.ok) throw new Error("Could not save your vote.");
+    } catch (err) {
+      console.error(err);
+      setRating(previous);
+    }
+  }
 
   async function copyFix() {
     try {
@@ -158,6 +224,23 @@ function FindingCard({ finding, indented = true, width = 0 }) {
           >
             {copied ? "Copied" : "Copy fix"}
           </button>
+        </div>
+      )}
+
+      {finding.id && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            marginTop: "14px",
+            paddingTop: "12px",
+            borderTop: "1px solid rgba(255,255,255,0.08)",
+          }}
+        >
+          <span style={{ marginRight: "4px", fontSize: "12px", color: "#6b7280" }}>Was this helpful?</span>
+          <RateButton label="Helpful" up active={rating === 1} color="#34d399" onClick={() => rate(1)} />
+          <RateButton label="Not helpful" active={rating === -1} color="#f87171" onClick={() => rate(-1)} />
         </div>
       )}
     </div>

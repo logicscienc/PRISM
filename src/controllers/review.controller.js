@@ -172,7 +172,13 @@ export async function getReview(request, context) {
             reviewResult: { isNot: null },
         },
         include: {
-            reviewResult: { include: { findings: true } },
+            reviewResult: {
+    include: {
+        findings: {
+            include: { feedback: { where: { userId: user.id }, select: { value: true } } },
+        },
+    },
+},
         },
         orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
         take: 2,
@@ -182,7 +188,13 @@ export async function getReview(request, context) {
     const currentReview = await prisma.review.findFirst({
         where,
         include: {
-            reviewResult: { include: { findings: true } },
+            reviewResult: {
+    include: {
+        findings: {
+            include: { feedback: { where: { userId: user.id }, select: { value: true } } },
+        },
+    },
+},
         },
         orderBy: { createdAt: "desc" },
     });

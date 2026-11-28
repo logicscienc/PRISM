@@ -42,7 +42,7 @@ export async function loginWithGithub() {
     githubUrl.searchParams.set("client_id", clientId);
     githubUrl.searchParams.set("redirect_uri", callbackUrl);
     githubUrl.searchParams.set("state", state);
-     githubUrl.searchParams.set("scope", "read:user user:email");
+    githubUrl.searchParams.set("scope", "read:user user:email repo");
 
       // Redirect the user to GitHub
     redirect(githubUrl.toString());

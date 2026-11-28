@@ -224,6 +224,7 @@ const prompt = buildReviewPrompt(reviewContext, transformedFiles, relatedCode);
                 status: ReviewStatus.COMPLETED,
                 completedAt,
                 durationMs,
+                headSha: pullRequest.head.sha,
             },
         });
 
