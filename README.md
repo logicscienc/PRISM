@@ -2,7 +2,7 @@
 
 **Continuous AI auditing for your pull requests.**
 
-PRISM connects to your GitHub account, lets you pick any repository (public or private), and runs an AI code review on a pull request of your choice. The review is shown next to the changed code, with a score, a summary, and a list of findings that tell you what is wrong and how to fix it.
+PRISM connects to your GitHub account, lets you pick any repository (public or private), and runs an AI code review on a pull request of your choice. Each finding points at the exact line of code, explains the problem, and, when it is safe, offers a fix you can copy. PRISM also reads the rest of your repository (RAG), so it reviews a change with real project context instead of guessing.
 
 > **Status:** under active development. The core flow works end to end. See the [Roadmap](#roadmap) for what is coming next.
 
@@ -10,7 +10,20 @@ PRISM connects to your GitHub account, lets you pick any repository (public or p
 
 ## Why PRISM
 
-Most AI code review tools are paid, and most of them only look at the diff. PRISM is being built to give developers useful, specific feedback for free, and later to understand the whole codebase around a change (see [RAG](#roadmap)).
+Most AI code review tools are paid, and most only look at the changed lines. PRISM gives developers specific, line-level feedback for free, and it retrieves related code from the repository so suggestions use the functions and libraries your project really has.
+
+---
+
+## RAG: before and after
+
+On the same pull request, the same code, only retrieval changed:
+
+| Without RAG | With RAG |
+| --- | --- |
+| ![Same bug, with and without RAG](docs/screenshots/rag-before-after.png)
+| ![Review without RAG](docs/screenshots/review-without-rag.png) | ![Review with RAG](docs/screenshots/review-with-rag.png) |
+
+Without RAG, the model guessed how an existing function behaved and suggested a helper that does not exist. With RAG, it read the real controller and explained the exact crash.
 
 ---
 
@@ -18,35 +31,58 @@ Most AI code review tools are paid, and most of them only look at the diff. PRIS
 
 1. **Connect GitHub** from the home page using GitHub OAuth.
 2. **Dashboard:** see all your repositories, public and private.
-3. **Pick a repository** to list its pull requests.
-4. **Pick a pull request** to open the review page, which shows the changed files and code diff.
-5. **Run an analysis.** PRISM fetches the PR and its files from GitHub, filters out files that are not worth reviewing, sends the rest to OpenAI, validates the structured response, and saves it.
-6. **Read the result:** score, summary, and findings by severity and category. Past reviews are kept, so you can compare the latest analysis with the previous one.
+3. **Pick a repository.** Optionally click **Index repository** so PRISM can read your code (see RAG below).
+4. **Pick a pull request** to open the review page with the changed files and code diff.
+5. **Run an analysis.** PRISM fetches the PR, filters out files not worth reviewing, finds related code in the index, and sends everything to OpenAI.
+6. **Read the result:** findings appear directly under the lines they refer to, with a score, a summary, and the files PRISM used as context ("Context used"). Past reviews are kept, so you can compare the latest review with the previous one.
 
 ```mermaid
 flowchart LR
-    A[Connect GitHub OAuth] --> B[Dashboard: repos]
-    B --> C[Pull request list]
-    C --> D[Review page]
-    D --> E[Fetch PR and files from GitHub]
-    E --> F[Filter non-essential files]
-    F --> G[Build prompt]
-    G --> H[OpenAI + Zod structured output]
-    H --> I[(PostgreSQL)]
-    I --> D
+    subgraph Index["Index (once per repository)"]
+        A["GitHub repo files"] --> B["Chunk into ~40-line pieces"]
+        B --> C["Embed with text-embedding-3-small"]
+        C --> D[("PostgreSQL + pgvector")]
+    end
+    subgraph Review["Review a pull request"]
+        E["PR diff"] --> F["Embed the added code"]
+        F --> G["Similarity search"]
+        D --> G
+        G --> H["Prompt: diff + related code"]
+        E --> H
+        H --> I["OpenAI + Zod structured output"]
+        I --> J["Validate lines and fixes"]
+        J --> K["Calculate score, save findings"]
+    end
 ```
+
+---
+
+## RAG (Retrieval-Augmented Generation)
+
+1. **Chunk:** each code file is cut into overlapping pieces of about 40 lines, stored with its file path and line range.
+2. **Embed:** each chunk becomes a 1536-number vector with OpenAI `text-embedding-3-small`.
+3. **Store:** vectors live in the same PostgreSQL database, using the `pgvector` extension.
+4. **Retrieve:** at review time, the added code of the PR is embedded, and the closest chunks from the rest of the repository are found with cosine distance.
+5. **Augment:** those chunks go into the prompt as read-only context. Every review saves which chunks it used, so the UI can show them.
 
 ---
 
 ## Features
 
 - GitHub OAuth login, with the access token stored encrypted
-- Browse all of your repositories and their pull requests
-- In-app code diff viewer for changed files
-- Smart file filtering before the AI call, to save tokens: lockfiles, images, binaries, build output (`dist/`, `build/`, `.next/`, `coverage/`) and minified files are skipped
-- Structured AI output validated with Zod: score, summary, and findings with severity and category
-- Review history stored in PostgreSQL, with status tracking (`QUEUED`, `PROCESSING`, `COMPLETED`, `FAILED`)
-- Latest vs. previous review comparison
+- Browse all your repositories and their pull requests, with review scores in the list
+- **Index repository:** one click builds a searchable index of your code, with status (chunks, commit, age)
+- Code diff viewer with **findings shown inline under the exact lines**, and a **Copy fix** button
+- **Context used:** see which files the AI read before writing the review
+- Review panel with a score ring, severity counts, a clickable findings list, and the change compared to the previous review
+- **Deterministic score:** calculated by code from the findings' severities, never guessed by the model, so the same findings always give the same score
+- **Guardrails on AI output:**
+  - line numbers are validated against the real diff
+  - overly wide line ranges are narrowed
+  - suggested fixes that could break the code (too long, or containing imports) are dropped
+- Smart file filtering before the AI call: lockfiles, images, binaries, build output and minified files are skipped
+- Structured AI output validated with Zod
+- Review history in PostgreSQL, with status tracking (`QUEUED`, `PROCESSING`, `COMPLETED`, `FAILED`)
 
 ---
 
@@ -55,9 +91,9 @@ flowchart LR
 | Area | Technology |
 | --- | --- |
 | Framework | Next.js 16 (App Router), React 19 |
-| Styling | Tailwind CSS 4, GSAP |
-| Database | PostgreSQL with Prisma 7 |
-| AI | OpenAI (Responses API) |
+| Styling | Inline styles, GSAP |
+| Database | PostgreSQL (Neon) with Prisma 7 and `pgvector` |
+| AI | OpenAI (Responses API for reviews, `text-embedding-3-small` for embeddings) |
 | Validation | Zod |
 | GitHub | GitHub OAuth and REST API |
 | Auth / tokens | Cookie sessions, `jose` |
@@ -70,10 +106,16 @@ flowchart LR
 prisma/                 Database schema and migrations
 src/
   app/                  Next.js routes and pages (dashboard, PRs, review)
-  controllers/          Request logic (start review, get review, review processor)
+  controllers/          Request logic
+    pullRequest.controller.js      PR list, single PR, changed files
+    review.controller.js           Start review, read review
+    reviewProcessor.controller.js  The review pipeline (fetch, retrieve, prompt, AI, save)
+    indexing.controller.js         Build and read the repository index
   lib/
-    ai/                 OpenAI client (reviewClient.js)
-    review/             File filter, prompt builder, review schema
+    ai/                 OpenAI client for reviews
+    rag/                chunker, embeddings, GitHub file fetching, retrieval
+    review/             File filter, prompt builder, schema, line annotation,
+                        finding validation, score calculation
     auth.js             Session handling
     github-auth.js      GitHub token handling
     prisma.js           Prisma client
@@ -88,7 +130,7 @@ src/
 ### Prerequisites
 
 - Node.js 20 or newer
-- A PostgreSQL database
+- A PostgreSQL database with the `pgvector` extension (Neon and Supabase include it)
 - A GitHub OAuth app (GitHub, Settings, Developer settings, OAuth Apps)
 - An OpenAI API key
 
@@ -103,7 +145,7 @@ npm install
 Create a `.env` file in the project root:
 
 ```env
-DATABASE_URL="postgresql://USER:PASSWORD@localhost:5432/prism"
+DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/prism"
 
 GITHUB_CLIENT_ID="your-github-oauth-client-id"
 GITHUB_CLIENT_SECRET="your-github-oauth-client-secret"
@@ -113,16 +155,17 @@ OPENAI_API_KEY="your-openai-api-key"
 # Add any session or token-encryption secrets your auth setup needs.
 ```
 
-Set the OAuth app's callback URL to your app's callback route, for example `http://localhost:3000/api/auth/callback`. Use the exact route your code defines.
+Set the OAuth app's callback URL to your app's callback route, for example `http://localhost:3000/api/auth/github/callback`. Use the exact route your code defines.
 
-Run the database migrations and start the dev server:
+Run the migrations (they enable `pgvector` with `CREATE EXTENSION IF NOT EXISTS vector`), generate the Prisma client, and start the dev server:
 
 ```bash
 npx prisma migrate dev
+npx prisma generate
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000), connect GitHub, open a repository, click **Index repository**, then review a pull request.
 
 ---
 
@@ -131,8 +174,18 @@ Open [http://localhost:3000](http://localhost:3000).
 - **User:** GitHub identity and encrypted access token
 - **Session:** login sessions
 - **Review:** one analysis run for a pull request (repo, PR number, model, status, timing)
-- **ReviewResult:** score, summary and per-area notes for a review
-- **ReviewFinding:** an individual issue with severity, category, file, message and suggested fix
+- **ReviewResult:** score, summary, and the context (retrieved chunks) used for a review
+- **ReviewFinding:** an individual issue with severity, category, file, line range, message and suggested code
+- **CodeChunk:** a piece of repository code with its file path, line range, commit and embedding vector
+
+---
+
+## Known limitations
+
+- Reviews run as a background task inside the server process. This works locally but needs a job queue before deploying to serverless hosting.
+- The index is a snapshot of the default branch at one commit. It must be re-indexed (manually, for now) after the code changes.
+- Repository code and diffs are sent to OpenAI for embeddings and reviews.
+- AI output varies between runs. The score is deterministic, but the set of findings can differ slightly.
 
 ---
 
@@ -142,21 +195,22 @@ Open [http://localhost:3000](http://localhost:3000).
 - [x] Repository dashboard and pull request list
 - [x] Diff viewer and AI review with structured (Zod) output
 - [x] Review history in PostgreSQL
-- [x] **Line-accurate findings:** point to the exact lines and show the corrected code inline, under the code
-- [x] Merge duplicate findings that share one root cause
+- [x] Line-accurate findings with inline fixes
+- [x] **RAG for codebase context:** index with embeddings (pgvector), retrieve related code at review time
+- [x] "Context used" shown for each review
+- [x] Deterministic score and guardrails on AI output
+- [x] Redesigned UI across the dashboard, pull request and review pages
+- [ ] **Post review comments back to the pull request on GitHub** (with one-click suggestions)
+- [ ] Better retrieval: prefer related files from the same folder, chunk by function instead of fixed line windows
+- [ ] Automatic re-indexing when the default branch changes
+- [ ] Evaluation benchmark: pull requests with known bugs, to measure precision and recall
+- [ ] 👍 / 👎 feedback on each finding
 - [ ] Support multi-file and large pull requests (chunking, token limits)
-- [ ] **RAG for codebase context:** index the repository with embeddings (pgvector), retrieve related code at review time, and review changes with real project context
-- [ ] Post review comments back to the pull request on GitHub
-- [ ] Move from OAuth to a GitHub App, with webhooks that trigger reviews automatically (HMAC SHA-256 signature verification)
-- [ ] Job queue for background review processing
-- [ ] Redesigned UI across the dashboard, pull request and review pages
+- [ ] Move from OAuth to a GitHub App, with webhooks that trigger reviews automatically
+- [ ] Job queue for background review and indexing work
 
 ---
 
 ## Contributing
 
 This is a personal learning project, but suggestions and issues are welcome.
-
-## License
-
-Not specified yet.
