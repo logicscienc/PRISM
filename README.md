@@ -17,10 +17,11 @@ Most AI code review tools are paid, and most only look at the changed lines. PRI
 ## RAG: before and after
 
 On the same pull request, the same code, only retrieval changed:
+RAG: before and after" section to use the close-up:
+ ![Same bug, with and without RAG](docs/screenshots/rag-before-after.png)
 
 | Without RAG | With RAG |
 | --- | --- |
-| ![Same bug, with and without RAG](docs/screenshots/rag-before-after.png)
 | ![Review without RAG](docs/screenshots/review-without-rag.png) | ![Review with RAG](docs/screenshots/review-with-rag.png) |
 
 Without RAG, the model guessed how an existing function behaved and suggested a helper that does not exist. With RAG, it read the real controller and explained the exact crash.
