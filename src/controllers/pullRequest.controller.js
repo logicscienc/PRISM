@@ -1,6 +1,7 @@
 import { requireUser } from "@/lib/auth";
 import { getGithubAccessToken } from "@/lib/github-auth";
 import { prisma } from "@/lib/prisma";
+import { fetchAllPullRequestFiles } from "@/lib/review/pullRequestFiles";
 
 // getPullRequests() : Returns the list of pull requests for a repository,
 // each one with the score of its latest completed PRISM review (if any).
@@ -164,7 +165,6 @@ export async function getPullRequest(request, context) {
 // getPullRequestFiles() : This is actually one of the most important controllers because it feeds the AI.
 export async function getPullRequestFiles(request, context) {
     const user = await requireUser();
-
     const accessToken = await getGithubAccessToken(user.id);
 
     if (!accessToken) {
@@ -177,41 +177,24 @@ export async function getPullRequestFiles(request, context) {
         throw new Error("Repository owner, name or pull number is missing.");
     }
 
-    const pullRequestFilesResponse = await fetch(
-        `https://api.github.com/repos/${owner}/${repo}/pulls/${pullNumber}/files`,
-        {
-            method: "GET",
-            headers: {
-                Authorization: `Bearer ${accessToken}`,
-                Accept: "application/json",
-            },
-        }
-    );
-
-    if (!pullRequestFilesResponse.ok) {
-        throw new Error("Failed to fetch GitHub pull request files.");
-    }
-
-    const pullRequestFiles = await pullRequestFilesResponse.json();
-
-    if (!Array.isArray(pullRequestFiles)) {
-        throw new Error("Invalid pull request files response from GitHub.");
-    }
-
-    const transformedPullRequestFiles = pullRequestFiles.map((file) => {
-        return {
-            sha: file.sha, // identifies the exact file version.
-            filename: file.filename, // tells the AI which file changed
-            status: file.status, // added, modified, removed, renamed.
-            additions: file.additions, // number of added lines
-            deletions: file.deletions, // number of removed lines
-            changes: file.changes, // total changed lines
-            patch: file.patch ?? null, // the actual code diff, the most important field because the AI reviews this.
-        };
+    // maxPages: 1 = up to 100 files for the screen, so a huge pull request does not freeze the page
+    const pullRequestFiles = await fetchAllPullRequestFiles({
+        owner,
+        repo,
+        prNumber: pullNumber,
+        accessToken,
+        maxPages: 1,
     });
 
-    return Response.json({
-        success: true,
-        data: transformedPullRequestFiles,
-    });
-}    
+    const transformedPullRequestFiles = pullRequestFiles.map((file) => ({
+        sha: file.sha,
+        filename: file.filename,
+        status: file.status,
+        additions: file.additions,
+        deletions: file.deletions,
+        changes: file.changes,
+        patch: file.patch ?? null,
+    }));
+
+    return Response.json({ success: true, data: transformedPullRequestFiles });
+}

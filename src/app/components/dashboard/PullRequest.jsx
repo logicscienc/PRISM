@@ -196,6 +196,59 @@ function FindingListItem({ finding, expanded, onSelect }) {
   );
 }
 
+function CoverageNote({ coverage }) {
+  const [open, setOpen] = useState(false);
+
+  // Reviews made before this feature have no coverage, so show nothing for them.
+  if (!coverage || typeof coverage.total !== "number") return null;
+
+  const skipped = Array.isArray(coverage.skipped) ? coverage.skipped : [];
+  const truncated = Array.isArray(coverage.truncated) ? coverage.truncated : [];
+  const hasDetails = skipped.length > 0 || truncated.length > 0;
+
+  // Amber when PRISM had to leave out files because of its limits (not just lockfiles and images).
+  const hitLimits = skipped.some((item) => item.reason.startsWith("over the")) || truncated.length > 0;
+
+  return (
+    <div style={{ padding: "0 24px 24px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+        <span style={{ fontSize: "12px", color: hitLimits ? "#fbbf24" : "rgba(255,255,255,0.5)" }}>
+          Reviewed {coverage.reviewed} of {coverage.total} changed {coverage.total === 1 ? "file" : "files"}
+        </span>
+
+        {hasDetails && (
+          <button
+            type="button"
+            onClick={() => setOpen((value) => !value)}
+            aria-expanded={open}
+            style={{ padding: 0, border: 0, background: "transparent", font: "inherit", fontSize: "12px", color: "#96ACE0", cursor: "pointer" }}
+          >
+            {open ? "Hide" : "Details"}
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <div style={{ marginTop: "12px" }}>
+          {truncated.map((name) => (
+            <div key={`t-${name}`} style={{ padding: "8px 0", borderTop: "1px solid rgba(255,255,255,0.08)", fontFamily: "monospace", fontSize: "11px", color: "rgba(255,255,255,0.7)", overflowWrap: "anywhere" }}>
+              {name}
+              <span style={{ display: "block", color: "#fbbf24" }}>reviewed only in part (large diff)</span>
+            </div>
+          ))}
+
+          {skipped.map((item) => (
+            <div key={`s-${item.filename}`} style={{ padding: "8px 0", borderTop: "1px solid rgba(255,255,255,0.08)", fontFamily: "monospace", fontSize: "11px", color: "rgba(255,255,255,0.7)", overflowWrap: "anywhere" }}>
+              {item.filename}
+              <span style={{ display: "block", color: "rgba(255,255,255,0.4)" }}>skipped: {item.reason}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ContextUsed({ context }) {
   const [open, setOpen] = useState(false);
 
@@ -384,6 +437,7 @@ function ReviewPanel({
             </div>
           )}
 
+          <CoverageNote coverage={result.coverage} />
           <ContextUsed context={result.context} />
 
           {/* Findings */}

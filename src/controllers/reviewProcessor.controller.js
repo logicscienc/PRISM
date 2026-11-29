@@ -1,12 +1,14 @@
 import { prisma } from "../lib/prisma.js";
 import { ReviewStatus } from "../generated/prisma/enums.ts";
-import { filterReviewableFiles } from "../lib/review/fileFilter.js";
+import { classifyFiles } from "../lib/review/fileFilter.js";
+import { selectFilesWithinBudget } from "../lib/review/budget.js";
+import { fetchAllPullRequestFiles } from "../lib/review/pullRequestFiles.js";
 import { buildReviewPrompt } from "../lib/review/promptBuilder.js";
 import { generateReview } from "../lib/ai/reviewClient.js";
 import { getGithubAccessToken } from "../lib/github-auth.js";
 import { validateFindings } from "../lib/review/validateFindings.js";
-import { retrieveRelatedCode } from "../lib/rag/retrieve.js";
 import { calculateScore } from "../lib/review/score.js";
+import { retrieveRelatedCode } from "../lib/rag/retrieve.js";
 
 const GITHUB_HEADERS = (accessToken) => ({
     Authorization: `Bearer ${accessToken}`,
@@ -97,74 +99,73 @@ export async function processReview(reviewId) {
             author: pullRequest.user.login,
         };
 
-        // 2. Fetch the changed files.
-        const pullRequestFilesResponse = await fetch(
-            `https://api.github.com/repos/${review.owner}/${review.repo}/pulls/${review.prNumber}/files`,
-            {
-                method: "GET",
-                headers: GITHUB_HEADERS(accessToken),
-            }
-        );
+        // 2. Fetch ALL changed files (GitHub sends them in pages).
+        const pullRequestFiles = await fetchAllPullRequestFiles({
+            owner: review.owner,
+            repo: review.repo,
+            prNumber: review.prNumber,
+            accessToken,
+        });
 
-        if (!pullRequestFilesResponse.ok) {
-            throw new Error("Failed to fetch GitHub pull request files.");
-        }
+        console.log("GITHUB PR FILES FETCHED:", pullRequestFiles.length, "of", pullRequest.changed_files);
 
-        const pullRequestFiles = await pullRequestFilesResponse.json();
+        // 3. Drop files that are not worth reviewing, and remember WHY.
+        const { reviewable, skipped: filteredOut } = classifyFiles(pullRequestFiles);
 
-        if (!Array.isArray(pullRequestFiles)) {
-            throw new Error("Invalid pull request files response from GitHub.");
-        }
+        // 4. Keep the most important files that fit in the size budget.
+        const { selected, skipped: overBudget, truncated } = selectFilesWithinBudget(reviewable);
 
-        console.log("GITHUB PR FILES FETCHED:", pullRequestFiles.length);
+        console.log("REVIEWABLE FILES:", reviewable.length, "| IN THIS REVIEW:", selected.length);
 
-        // 3. Filter out files that are not worth reviewing (lockfiles, images, build output...).
-        const reviewableFiles = filterReviewableFiles(pullRequestFiles);
-
-        console.log("REVIEWABLE FILES:", reviewableFiles.length);
-
-        const transformedFiles = reviewableFiles.map((file) => ({
+        const transformedFiles = selected.map((file) => ({
             filename: file.filename,
             status: file.status,
             additions: file.additions,
             deletions: file.deletions,
             changes: file.changes,
-            patch: file.patch ?? null,
+            patch: file.patch,
+            patchTruncated: file.patchTruncated,
         }));
-
-        console.log("TRANSFORMED FILES:", transformedFiles.length);
 
         // Nothing to review: fail clearly instead of asking the AI to invent issues.
         if (transformedFiles.length === 0) {
-            throw new Error("No reviewable files in this pull request.");
+            throw new Error(
+                "None of the changed files can be reviewed (they are lockfiles, images, build output or have no diff)."
+            );
         }
 
+        // What this review covered. Shown in the review panel ("Reviewed 25 of 40 files").
+        const coverage = {
+            total: Math.max(pullRequest.changed_files ?? 0, pullRequestFiles.length),
+            reviewed: transformedFiles.length,
+            skipped: [...filteredOut, ...overBudget].slice(0, 100),
+            truncated,
+        };
+
         // Find related code in the indexed repository. If it fails or the repo isn't indexed,
-// the review still runs, just without the extra context.
-let relatedCode = [];
+        // the review still runs, just without the extra context.
+        let relatedCode = [];
 
- try {
-     relatedCode = await retrieveRelatedCode({
-         userId: user.id,
-         owner: review.owner,
-         repo: review.repo,
-         files: transformedFiles,
-     });
- } catch (error) {
-     console.error("RAG retrieval failed, continuing without context:", error);
- }
+        try {
+            relatedCode = await retrieveRelatedCode({
+                userId: user.id,
+                owner: review.owner,
+                repo: review.repo,
+                files: transformedFiles,
+            });
+        } catch (error) {
+            console.error("RAG retrieval failed, continuing without context:", error);
+        }
 
-const prompt = buildReviewPrompt(reviewContext, transformedFiles, relatedCode);
+        const prompt = buildReviewPrompt(reviewContext, transformedFiles, relatedCode);
         console.log("PROMPT BUILT:", prompt.length);
 
         const aiResponse = await generateReview(prompt, review.aiModel);
 
-        // 5. Check the AI's line numbers against the real diff.
-        aiResponse.findings = validateFindings(
-            aiResponse.findings,
-            transformedFiles
-        );
+        // 5. Check the AI's line numbers and fixes against the real diff.
+        aiResponse.findings = validateFindings(aiResponse.findings, transformedFiles);
 
+        // The score is calculated by code from the findings, never guessed by the AI.
         aiResponse.score = calculateScore(aiResponse.findings);
 
         console.log("AI REVIEW GENERATED:", {
@@ -186,12 +187,13 @@ const prompt = buildReviewPrompt(reviewContext, transformedFiles, relatedCode);
                 edgeCases: aiResponse.edgeCases,
                 bestPractices: aiResponse.bestPractices,
                 rawResponse: JSON.stringify(aiResponse),
-                 context: relatedCode.map((c) => ({
+                context: relatedCode.map((c) => ({
                     filePath: c.filePath,
                     startLine: c.startLine,
                     endLine: c.endLine,
                     similarity: Number(c.similarity.toFixed(2)),
                 })),
+                coverage,
             },
         });
 
@@ -214,7 +216,7 @@ const prompt = buildReviewPrompt(reviewContext, transformedFiles, relatedCode);
 
         console.log("REVIEW FINDINGS SAVED:", aiResponse.findings.length);
 
-        // 8. Mark the review as completed.
+        // 8. Mark the review as completed, and remember which commit was reviewed.
         const completedAt = new Date();
         const durationMs = completedAt.getTime() - startedAt.getTime();
 

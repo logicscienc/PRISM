@@ -13,7 +13,7 @@ Status: ${file.status}
 Additions: ${file.additions}
 Deletions: ${file.deletions}
 Changes: ${file.changes}
-
+${file.patchTruncated ? "Note: this diff is shortened because the file is large. Only the first part is shown.\n" : ""}
 Patch:
 ${file.patch ? annotatePatch(file.patch).text : "No patch available."}
 `;

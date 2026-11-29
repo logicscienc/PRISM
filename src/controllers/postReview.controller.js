@@ -1,6 +1,7 @@
 import { requireUser } from "@/lib/auth";
 import { getGithubAccessToken } from "@/lib/github-auth";
 import { prisma } from "@/lib/prisma";
+import { fetchAllPullRequestFiles } from "@/lib/review/pullRequestFiles";
 import {
   parseNewLines,
   reindent,
@@ -84,13 +85,7 @@ export async function postReviewToGithub(request, context) {
     }
 
     // 3. The changed files, so we know which lines GitHub lets us comment on.
-    const filesResponse = await github(`/pulls/${prNumber}/files?per_page=100`);
-
-    if (!filesResponse.ok) {
-      throw new Error(`Failed to fetch the changed files (${filesResponse.status}).`);
-    }
-
-    const files = await filesResponse.json();
+    const files = await fetchAllPullRequestFiles({ owner, repo, prNumber, accessToken });
     const linesByFile = new Map(files.map((file) => [file.filename, parseNewLines(file.patch)]));
 
     // 4. Split the findings: inline comments (tied to a line) and general ones.

@@ -75,6 +75,7 @@ model ReviewResult {
   findings      ReviewFinding[]
   review        Review          @relation(fields: [reviewId], references: [id], onDelete: Cascade)
    context       Json?
+     coverage      Json?
 }
 
 model ReviewFinding {
