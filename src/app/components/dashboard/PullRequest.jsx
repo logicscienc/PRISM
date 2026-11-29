@@ -780,7 +780,8 @@ export default function PullRequest({ owner, repo, pullNumber }) {
       });
 
       if (!response.ok) {
-        throw new Error("Could not start the review. Please try again.");
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || "Could not start the review. Please try again.");
       }
 
       // Only start polling after the new review has been created.

@@ -2,6 +2,7 @@ import { ReviewStatus } from "../generated/prisma/enums.ts";
 import { getGithubAccessToken } from "../lib/github-auth.js";
 import { processReview } from "./reviewProcessor.controller.js";
 import { requireUser } from "../lib/auth.js";
+import { checkReviewQuota } from "../lib/limits.js";
 import { prisma } from "../lib/prisma.js";
 // createReview() : Starts a new AI code review
 export async function createReview(request) {
@@ -101,6 +102,12 @@ export async function startReview(request, context) {
 if (!accessToken) {
     throw new Error("GitHub access token is invalid or unavailable.");
 }
+
+    const quota = await checkReviewQuota(user.id);
+
+    if (!quota.allowed) {
+        return Response.json({ success: false, error: quota.message }, { status: 429 });
+    }
 
     const repositoryResponse = await fetch(
     `https://api.github.com/repos/${owner}/${repo}`,

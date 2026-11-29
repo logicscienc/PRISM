@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { fetchRepoCodeFiles } from "@/lib/rag/githubFiles";
 import { chunkFile } from "@/lib/rag/chunker";
 import { embedTexts } from "@/lib/rag/embeddings";
+import { checkIndexCooldown } from "@/lib/limits";
 
 const MAX_CHUNKS = 1500; // cost guard
 const INSERT_BATCH = 50; // rows per INSERT statement
@@ -103,6 +104,12 @@ export async function startIndexing(request, context) {
 
     if (!owner || !repo) {
       throw new Error("Repository owner or name is missing.");
+    }
+
+        const cooldown = await checkIndexCooldown(user.id, owner, repo);
+
+    if (!cooldown.allowed) {
+      return Response.json({ success: false, error: cooldown.message }, { status: 429 });
     }
 
     const summary = await indexRepository({ userId: user.id, owner, repo, accessToken });

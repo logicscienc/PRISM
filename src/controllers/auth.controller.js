@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import {cookies} from 'next/headers';
 import { redirect } from "next/navigation";
 import { encryptToken } from "@/lib/encryption";
+import { isLoginAllowed } from "@/lib/limits";
 // Starts GitHub OAuth login
 export async function loginWithGithub() {
      // Generate a secure random value to protect the OAuth flow. crypto is a built-in module provided by Node.js. It's not only for generating random strings.It can also Generate secure random values, Create hashes (SHA-256, SHA-512), Encrypt data, Decrypt data, Generate UUIDs,Verify digital signatures. And also we might think why we didn't import it from 'crypto' at the top of the file. The reason is that Next.js provides the Web Crypto API globally in route handlers and server environments. And now comes why randomUUID() is used, Since OAuth is a security feature, we always choose the secure option. and it provide random, extremely difficult to guess and is designed for security.
@@ -138,6 +139,12 @@ if(!profileResponse.ok)
 }
 
 const profileData = await profileResponse.json();
+
+// Invite list: only GitHub usernames in ALLOWED_GITHUB_LOGINS may sign in.
+// This runs BEFORE the user lookup, so an uninvited account never gets a database row or a session.
+if (!isLoginAllowed(profileData.login)) {
+  redirect("/not-invited");
+}
 // now check in the db is the user already exist or not
 let user = await prisma.user.findUnique({
     where: {
