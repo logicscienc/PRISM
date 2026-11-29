@@ -4,6 +4,7 @@ import { processReview } from "./reviewProcessor.controller.js";
 import { requireUser } from "../lib/auth.js";
 import { checkReviewQuota } from "../lib/limits.js";
 import { prisma } from "../lib/prisma.js";
+import { after } from "next/server";
 // createReview() : Starts a new AI code review
 export async function createReview(request) {
     // Authenticating the user
@@ -147,7 +148,7 @@ console.log("REVIEW FOUND:", review?.id, review?.status);
 
 console.log("REVIEW CREATED:", review.id);
 
-processReview(review.id);
+after(() => processReview(review.id));
 
      return Response.json({
         success: true,
