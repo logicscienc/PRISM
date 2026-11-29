@@ -90,6 +90,7 @@ Do not report minor formatting or stylistic preferences unless they affect corre
   - MEDIUM: an edge case, missing validation, or a clear performance problem.
   - LOW: a minor improvement that does not affect correctness.
 - Report at most 6 findings, the most important first. Do not report suggestions that are only style or preference.
+- Never state how many files, lines or findings there are in the summary. Describe the problems only.
 `; 
 
 return prompt;

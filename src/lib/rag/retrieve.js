@@ -7,7 +7,7 @@ import { embedTexts } from "./embeddings.js";
 const MAX_QUERY_FILES = 4; // use at most this many changed files as search queries
 const PER_FILE_RESULTS = 4; // chunks to fetch for each query
 const FINAL_LIMIT = 6; // chunks we finally give to the AI (keeps the prompt small and cheap)
-const MIN_SIMILARITY = 0.2; // ignore chunks that are barely related (1 = identical, 0 = unrelated)
+const MIN_SIMILARITY = 0.5; // ignore chunks that are barely related (1 = identical, 0 = unrelated)
 
 // The search question = the lines the developer ADDED in this file.
 function buildQueryText(file) {
