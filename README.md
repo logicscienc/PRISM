@@ -4,7 +4,11 @@
 
 PRISM connects to your GitHub account, lets you pick any repository (public or private), and runs an AI code review on a pull request of your choice. Each finding points at the exact line of code, explains the problem, and, when it is safe, offers a fix. PRISM reads the rest of your repository too (RAG), so it reviews a change with real project context instead of guessing. When you are happy with a review, one click posts it to the pull request on GitHub, with comments on the exact lines and one-click suggestions.
 
-> **Status:** under active development. The core flow works end to end. See the [Roadmap](#roadmap) for what is coming next.
+**Live demo:** [prism-iota-sand.vercel.app](https://prism-iota-sand.vercel.app)
+
+> The demo is **invite-only**, because every review costs real money (OpenAI). If you would like to try it, open an issue or message me your GitHub username and I will add you. The screenshots and the video below show the full flow.
+
+> **Status:** under active development. The core flow works end to end and is deployed. See the [Roadmap](#roadmap) for what is coming next.
 
 ---
 
@@ -34,8 +38,8 @@ Without RAG, the model could only guess how the existing function behaved. With 
 2. **Dashboard:** see all your repositories, public and private.
 3. **Pick a repository.** Optionally click **Index repository** so PRISM can read your code (see RAG below).
 4. **Pick a pull request** to open the review page with the changed files and code diff.
-5. **Run an analysis.** PRISM fetches the PR, filters out files not worth reviewing, finds related code in the index, and sends everything to OpenAI.
-6. **Read the result:** findings appear directly under the lines they refer to, with a score, a summary, and the files PRISM used as context ("Context used"). Rate each finding with 👍 / 👎.
+5. **Run an analysis.** PRISM fetches every changed file, filters out files not worth reviewing, keeps the most important ones within a size budget, finds related code in the index, and sends everything to OpenAI.
+6. **Read the result:** findings appear directly under the lines they refer to, with a score, a summary, how many files were covered, and the files PRISM used as context ("Context used"). Rate each finding with 👍 / 👎.
 7. **Post to GitHub:** one click adds the review to the pull request as inline comments and suggestions.
 
 ```mermaid
@@ -65,7 +69,7 @@ flowchart LR
 1. **Chunk:** each code file is cut into overlapping pieces of about 40 lines, stored with its file path and line range.
 2. **Embed:** each chunk becomes a 1536-number vector with OpenAI `text-embedding-3-small`.
 3. **Store:** vectors live in the same PostgreSQL database, using the `pgvector` extension.
-4. **Retrieve:** at review time, the added code of the PR is embedded, and the closest chunks from the rest of the repository are found with cosine distance.
+4. **Retrieve:** at review time, the added code of the PR is embedded, and the closest chunks from the rest of the repository are found with cosine distance. Chunks below a similarity threshold (0.5) are dropped, so unrelated code does not distract the model.
 5. **Augment:** those chunks go into the prompt as read-only context. Every review saves which chunks it used, so the UI can show them.
 
 ---
@@ -89,7 +93,16 @@ flowchart LR
   - line numbers are validated against the real diff
   - overly wide line ranges are narrowed
   - suggested fixes that could break the code (too long, or containing imports) are dropped
-- Smart file filtering before the AI call: lockfiles, images, binaries, build output and minified files are skipped
+- **Large pull request safety:**
+  - every page of changed files is fetched, not only the first 30
+  - lockfiles, images, binaries, minified files and build or dependency folders are skipped at any depth, and each skipped file keeps a reason
+  - a size budget (25 files, 12,000 characters per file, 60,000 in total) keeps the most important files first: code before docs and config, bigger changes first
+  - the panel shows exactly what was covered, for example "Reviewed 25 of 40 changed files", with the skipped files and why
+- **Cost guard** for a public demo:
+  - an invite list of allowed GitHub usernames
+  - a daily review limit per user (default 5 per 24 hours)
+  - one review at a time per user
+  - a cooldown on re-indexing the same repository
 - Structured AI output validated with Zod
 - Review history in PostgreSQL, with status tracking (`QUEUED`, `PROCESSING`, `COMPLETED`, `FAILED`)
 
@@ -100,12 +113,13 @@ flowchart LR
 | Area | Technology |
 | --- | --- |
 | Framework | Next.js 16 (App Router), React 19 |
-| Styling | Inline styles, GSAP |
+| Styling | Tailwind CSS 4 and inline styles, GSAP |
 | Database | PostgreSQL (Neon) with Prisma 7 and `pgvector` |
 | AI | OpenAI (Responses API for reviews, `text-embedding-3-small` for embeddings) |
 | Validation | Zod |
 | GitHub | GitHub OAuth and REST API (pull request reviews, suggestions) |
-| Auth / tokens | Cookie sessions, `jose` |
+| Auth / tokens | Cookie sessions, `jose`, AES-encrypted GitHub tokens |
+| Hosting | Vercel (serverless functions) |
 
 ---
 
@@ -118,15 +132,17 @@ src/
   controllers/          Request logic
     pullRequest.controller.js      PR list, single PR, changed files
     review.controller.js           Start review, read review
-    reviewProcessor.controller.js  The review pipeline (fetch, retrieve, prompt, AI, save)
+    reviewProcessor.controller.js  The review pipeline (fetch, filter, retrieve, prompt, AI, save)
     indexing.controller.js         Build and read the repository index
     postReview.controller.js       Post a review to the GitHub pull request
     feedback.controller.js         Save 👍 / 👎 votes on findings
   lib/
     ai/                 OpenAI client for reviews
     rag/                chunker, embeddings, GitHub file fetching, retrieval
-    review/             File filter, prompt builder, schema, line annotation,
-                        finding validation, score calculation, GitHub comment builder
+    review/             File filter, size budget, paginated file fetching, prompt builder,
+                        schema, line annotation, finding validation, score calculation,
+                        GitHub comment builder
+    limits.js           Invite list, daily review limit, re-index cooldown
     auth.js             Session handling
     github-auth.js      GitHub token handling
     prisma.js           Prisma client
@@ -164,7 +180,14 @@ GITHUB_CALLBACK_URL="http://localhost:3000/api/auth/github/callback"
 
 OPENAI_API_KEY="your-openai-api-key"
 
-# Add any session or token-encryption secrets your auth setup needs.
+# A long random secret used to encrypt GitHub tokens before they are stored
+TOKEN_ENCRYPTION_KEY="a-long-random-secret"
+
+# Optional: only these GitHub usernames can sign in (comma separated). Empty = everyone.
+ALLOWED_GITHUB_LOGINS="your-github-username"
+
+# Optional: reviews per user per 24 hours (default 5)
+DAILY_REVIEW_LIMIT=5
 ```
 
 Set the OAuth app's callback URL to the same value as `GITHUB_CALLBACK_URL`.
@@ -183,12 +206,23 @@ Open [http://localhost:3000](http://localhost:3000), connect GitHub, open a repo
 
 ---
 
+## Deploying
+
+PRISM is deployed on Vercel.
+
+1. Import the repository into Vercel. The build command already runs `prisma generate && next build`, because the generated Prisma client is not stored in Git.
+2. Add the environment variables above in the Vercel project settings. Use Neon's pooled connection string for `DATABASE_URL`.
+3. Create a **separate GitHub OAuth app** for the live site, with the callback `https://YOUR-APP.vercel.app/api/auth/github/callback`, and use its client id and secret in Vercel.
+4. Reviews run with Next.js `after()` and `maxDuration = 300`, so they finish after the response is sent, within the 300 second limit of a serverless function.
+
+---
+
 ## Data model
 
 - **User:** GitHub identity and encrypted access token
 - **Session:** login sessions
 - **Review:** one analysis run for a pull request (repo, PR number, model, status, timing, the reviewed commit, and whether it was posted to GitHub)
-- **ReviewResult:** score, summary, and the context (retrieved chunks) used for a review
+- **ReviewResult:** score, summary, the context (retrieved chunks) used for a review, and its coverage (files reviewed, skipped and why)
 - **ReviewFinding:** an individual issue with severity, category, file, line range, message and suggested code
 - **FindingFeedback:** one 👍 / 👎 vote per user per finding
 - **CodeChunk:** a piece of repository code with its file path, line range, commit and embedding vector
@@ -197,10 +231,11 @@ Open [http://localhost:3000](http://localhost:3000), connect GitHub, open a repo
 
 ## Known limitations
 
-- **Large pull requests:** only the first 30 changed files are fetched, and there is no size limit on the prompt yet, so very big pull requests are costly and may review poorly.
+- **Invite-only demo:** the live site only lets approved GitHub usernames sign in, to protect the OpenAI budget.
+- **Review size:** a review covers up to 25 files and 60,000 characters of diff, most important first. Anything left out is listed in the review panel. The diff screen shows up to 100 files.
 - **Large repositories:** indexing is capped at 300 files and 1,500 chunks, taken in alphabetical order.
 - **Broad permission:** OAuth with the `repo` scope can write to your repositories. Comments appear under your own GitHub account, not a bot. A GitHub App (narrow permissions, posts as a bot) is planned.
-- Reviews and indexing run as background work inside the server process. This works locally but needs a job queue before deploying to serverless hosting.
+- **Long jobs:** reviews and indexing run inside one serverless function (up to 300 seconds). Work that takes longer would need a job queue.
 - The index is a snapshot of the default branch at one commit. It must be re-indexed (manually, for now) after the code changes.
 - Repository code and diffs are sent to OpenAI for embeddings and reviews.
 - AI output varies between runs. The score is deterministic, but the set of findings can differ slightly.
@@ -220,12 +255,14 @@ Open [http://localhost:3000](http://localhost:3000), connect GitHub, open a repo
 - [x] Redesigned UI across the dashboard, pull request and review pages
 - [x] **Post reviews to the pull request on GitHub** (inline comments with one-click suggestions)
 - [x] 👍 / 👎 feedback on each finding
-- [ ] Large pull request safety: fetch every page of changed files, size budgets, review the most important files first
-- [ ] Deploy with a live demo, and a job queue for background review and indexing work
+- [x] Large pull request safety: pagination, size budget, coverage shown in the UI
+- [x] Cost guard: invite list, daily limit, one review at a time, re-index cooldown
+- [x] **Deployed** on Vercel with a live demo
 - [ ] Move from OAuth to a GitHub App (narrow permissions, posts as a bot), with webhooks that start reviews automatically
 - [ ] Evaluation benchmark: pull requests with known bugs, to measure precision and recall
 - [ ] Better retrieval: prefer related files from the same folder, chunk by function instead of fixed line windows
 - [ ] Automatic re-indexing when the default branch changes
+- [ ] Job queue for work that takes longer than one serverless function
 
 ---
 
