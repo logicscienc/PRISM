@@ -42,9 +42,10 @@ const transformedRepositories = repositories.map((repo) => {
         id: repo.id,
         name: repo.name,
         owner: repo.owner.login,
+        private: repo.private,
         visibility: repo.private ? "private" : "public",
         language: repo.language,
-         description: repo.description,
+        description: repo.description,
         updatedAt: repo.updated_at,
     };
 });
