@@ -512,6 +512,7 @@ function ReviewPanel({
             {review?.postedAt ? (
               <p style={{ margin: 0, fontSize: "13px", color: "#34d399" }}>
                 Posted to GitHub
+                {review.skippedCount > 0 && ` (${review.skippedCount} left out: marked not helpful)`}
                 {review.githubReviewUrl && (
                   <>
                     {" · "}
@@ -551,7 +552,7 @@ function ReviewPanel({
                 </button>
 
                 <p style={{ margin: "10px 0 0", fontSize: "12px", lineHeight: 1.6, color: "rgba(255,255,255,0.4)" }}>
-                  Adds this review to the pull request on GitHub, with comments on the exact lines and one-click suggestions.
+                  Adds this review to the pull request on GitHub, with comments on the exact lines and one-click suggestions. Findings you marked 👎 are left out.
                 </p>
               </>
             )}
@@ -756,7 +757,7 @@ export default function PullRequest({ owner, repo, pullNumber }) {
       }
 
       setReview((current) =>
-        current ? { ...current, postedAt: new Date().toISOString(), githubReviewUrl: result.data.url } : current
+        current ? { ...current, postedAt: new Date().toISOString(), githubReviewUrl: result.data.url, skippedCount: result.data.skippedFindings ?? 0 } : current
       );
     } catch (err) {
       console.error("POST TO GITHUB ERROR:", err);

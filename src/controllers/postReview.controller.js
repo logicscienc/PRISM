@@ -35,7 +35,14 @@ export async function postReviewToGithub(request, context) {
         reviewResult: { isNot: null },
       },
       orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
-      include: { reviewResult: { include: { findings: true } } },
+      include: {
+        reviewResult: {
+          include: {
+            // the current user's vote on each finding
+            findings: { include: { feedback: { where: { userId: user.id }, select: { value: true } } } },
+          },
+        },
+      },
     });
 
     if (!review) {
@@ -90,7 +97,11 @@ export async function postReviewToGithub(request, context) {
 
     // 4. Split the findings: inline comments (tied to a line) and general ones.
     const result = review.reviewResult;
-    const findings = result.findings;
+    const allFindings = result.findings;
+
+    // Findings the user marked "not helpful" (thumbs down) are left out of the post.
+    const findings = allFindings.filter((finding) => finding.feedback?.[0]?.value !== -1);
+    const skipped = allFindings.length - findings.length;
     const inline = [];
     const general = [];
 
@@ -132,7 +143,7 @@ export async function postReviewToGithub(request, context) {
 
     let response = await createReview(
       inline,
-      buildReviewBody({ score: result.score, summary: result.summary, findings, general })
+      buildReviewBody({ score: result.score, summary: result.summary, findings, general, skipped })
     );
 
     let fallback = false;
@@ -145,7 +156,7 @@ export async function postReviewToGithub(request, context) {
       fallback = true;
       response = await createReview(
         [],
-        buildReviewBody({ score: result.score, summary: result.summary, findings, general: findings })
+        buildReviewBody({ score: result.score, summary: result.summary, findings, general: findings, skipped })
       );
     }
 
@@ -176,6 +187,7 @@ export async function postReviewToGithub(request, context) {
         inlineComments: fallback ? 0 : inline.length,
         generalFindings: fallback ? findings.length : general.length,
         fallback,
+        skippedFindings: skipped,
       },
     });
   } catch (error) {
