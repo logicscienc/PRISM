@@ -6,7 +6,9 @@ PRISM connects to your GitHub account, lets you pick any repository (public or p
 
 **Live demo:** [prism-iota-sand.vercel.app](https://prism-iota-sand.vercel.app)
 
-> The demo is **invite-only**, because every review costs real money (OpenAI). If you would like to try it, open an issue or message me your GitHub username and I will add you. The screenshots and the video below show the full flow.
+**Demo video:** [Watch the full flow](https://drive.google.com/file/d/19CeoMnjet1h6SrvTRWzr9ANaiSdJAeKf/view?usp=sharing)
+
+> The live demo is **invite-only**, because every review costs real money (OpenAI). If you would like to try it, open an issue or message me your GitHub username and I will add you. The video and the screenshots in this README show the full flow.
 
 > **Status:** under active development. The core flow works end to end and is deployed. See the [Roadmap](#roadmap) for what is coming next.
 
@@ -40,7 +42,7 @@ Without RAG, the model could only guess how the existing function behaved. With 
 4. **Pick a pull request** to open the review page with the changed files and code diff.
 5. **Run an analysis.** PRISM fetches every changed file, filters out files not worth reviewing, keeps the most important ones within a size budget, finds related code in the index, and sends everything to OpenAI.
 6. **Read the result:** findings appear directly under the lines they refer to, with a score, a summary, how many files were covered, and the files PRISM used as context ("Context used"). Rate each finding with 👍 / 👎.
-7. **Post to GitHub:** one click adds the review to the pull request as inline comments and suggestions.
+7. **Post to GitHub:** one click adds the review to the pull request as inline comments and suggestions. Findings you marked 👎 are left out, so you decide what appears under your name.
 
 ```mermaid
 flowchart LR
@@ -81,6 +83,7 @@ flowchart LR
 - **Index repository:** one click builds a searchable index of your code, with status (chunks, commit, age)
 - Code diff viewer with **findings shown inline under the exact lines**, and a **Copy fix** button
 - **Post to GitHub:** one review on the pull request with a summary, a comment on each finding's exact line, and fixes as GitHub *suggestions* with an **Apply suggestion** button
+  - findings you mark 👎 are left out of the post, and the review text says how many were left out
   - suggestions are re-indented to match the code they replace
   - posting is blocked if the pull request has new commits since the review (line numbers could be wrong)
   - the same review cannot be posted twice
@@ -254,12 +257,13 @@ PRISM is deployed on Vercel.
 - [x] Deterministic score and guardrails on AI output
 - [x] Redesigned UI across the dashboard, pull request and review pages
 - [x] **Post reviews to the pull request on GitHub** (inline comments with one-click suggestions)
-- [x] 👍 / 👎 feedback on each finding
+- [x] 👍 / 👎 feedback on each finding, and findings marked 👎 are left out of the post
 - [x] Large pull request safety: pagination, size budget, coverage shown in the UI
 - [x] Cost guard: invite list, daily limit, one review at a time, re-index cooldown
-- [x] **Deployed** on Vercel with a live demo
+- [x] **Deployed** on Vercel with a live demo and a demo video
 - [ ] Move from OAuth to a GitHub App (narrow permissions, posts as a bot), with webhooks that start reviews automatically
 - [ ] Evaluation benchmark: pull requests with known bugs, to measure precision and recall
+- [ ] A separate "include in post" checkbox on each finding, so 👎 only means "not helpful"
 - [ ] Better retrieval: prefer related files from the same folder, chunk by function instead of fixed line windows
 - [ ] Automatic re-indexing when the default branch changes
 - [ ] Job queue for work that takes longer than one serverless function
